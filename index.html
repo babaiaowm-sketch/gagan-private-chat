@@ -224,5 +224,62 @@ function updateMic() {
     micOn ? "🎤 Mic ON" : "🎤 Mic OFF";
 }
 </script>
+<style>
+.seat-toast {
+  position: fixed;
+  top: 18%;
+  left: 50%;
+  transform: translate(-50%, -20px);
+  background: rgba(20, 17, 38, 0.95);
+  border: 1px solid rgba(255, 190, 230, 0.5);
+  border-radius: 18px;
+  padding: 18px 28px;
+  text-align: center;
+  color: white;
+  z-index: 99999;
+  opacity: 0;
+  pointer-events: none;
+  transition: .45s ease;
+  box-shadow: 0 0 30px rgba(210,130,255,.25);
+}
+
+.seat-toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.seat-toast h3 {
+  margin: 0 0 7px;
+  font-size: 17px;
+  letter-spacing: 2px;
+}
+
+.seat-toast p {
+  margin: 0;
+  color: #d9c5ed;
+  font-size: 12px;
+}
+</style>
+
+<div class="seat-toast" id="seatToast">
+  <h3>✦ YOU'RE IN SEAT <span id="seatNumber">01</span> ✦</h3>
+  <p>Your little space under the moon 🌙</p>
+</div>
+
+<script>
+function showSeatJoined(number) {
+  const toast = document.getElementById("seatToast");
+  document.getElementById("seatNumber").textContent =
+    String(number).padStart(2, "0");
+
+  toast.classList.add("show");
+
+  clearTimeout(window.seatToastTimer);
+
+  window.seatToastTimer = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 3000);
+}
+</script>
 </body>
 </html>
