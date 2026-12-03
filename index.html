@@ -451,4 +451,95 @@ function updateVCCount() {
 }
 </script>
 </body>
+<script type="module">
+import { getDatabase, ref, set, onValue, remove, onDisconnect }
+from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
+
+import { getApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+
+const rtdb = getDatabase(getApp(), "https://gagan-live-chat-default-rtdb.firebaseio.com");
+const room = ref(rtdb, "voiceRoom/seats");
+
+let mySeatLive = null;
+let myEmoji = "😊";
+let micStream = null;
+
+window.sitVC = async (seat) => {
+  if (mySeatLive) return alert("Pehle apni seat leave karo!");
+
+  const emoji = prompt("Apna emoji choose karo:", "😊");
+  if (!emoji) return;
+
+  const seatRef = ref(rtdb, "voiceRoom/seats/" + seat);
+
+  try {
+    await set(seatRef, { emoji, joined: true });
+    await onDisconnect(seatRef).remove();
+
+    mySeatLive = seat;
+    myEmoji = emoji;
+    document.getElementById("seatStatus").innerText = "You are on Seat " + seat;
+  } catch (e) {
+    alert("Seat join nahi hui: " + e.message);
+  }
+};
+
+window.leaveVC = async () => {
+  if (mySeatLive) {
+    await remove(ref(rtdb, "voiceRoom/seats/" + mySeatLive));
+    mySeatLive = null;
+  }
+  if (micStream) {
+    micStream.getTracks().forEach(track => track.stop());
+    micStream = null;
+  }
+  micOn = false;
+  updateMic();
+};
+
+onValue(room, snapshot => {
+  const seats = snapshot.val() || {};
+  let count = 0;
+
+  [1, 2].forEach(i => {
+    const data = seats[i];
+    const emoji = document.getElementById("emoji" + i);
+    const name = document.getElementById("seatName" + i);
+
+    if (data && data.joined) {
+      count++;
+      emoji.innerText = data.emoji || "😊";
+      emoji.dataset.taken = "yes";
+      name.innerText = "Occupied";
+    } else {
+      emoji.innerText = "🪑";
+      emoji.dataset.taken = "";
+      name.innerText = "Seat 0" + i;
+    }
+  });
+
+  document.getElementById("vcCount").innerText = count;
+});
+
+window.toggleMic = async () => {
+  if (!mySeatLive) return alert("Pehle seat par baitho!");
+
+  try {
+    if (!micStream) {
+      micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    }
+
+    micOn = !micOn;
+    micStream.getAudioTracks().forEach(track => track.enabled = micOn);
+    updateMic();
+  } catch (e) {
+    alert("Microphone permission allow karo: " + e.message);
+  }
+};
+
+window.closeVoiceRoom = async () => {
+  await window.leaveVC();
+  document.getElementById("voiceRoom").style.display = "none";
+};
+</script>
 </html>
