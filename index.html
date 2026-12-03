@@ -1,0 +1,141 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gagan Private Chat</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#09090d;color:white;font-family:Arial,sans-serif}
+.screen{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.card{width:100%;max-width:390px;background:#15151e;border:1px solid #333044;border-radius:22px;padding:30px;text-align:center;box-shadow:0 15px 60px #000}
+h1{font-size:27px;letter-spacing:2px}
+.sub{color:#999;margin-bottom:25px}
+input{width:100%;padding:15px;border:1px solid #454052;border-radius:12px;background:#0d0d14;color:white;margin:9px 0;outline:none}
+button{padding:14px;border:0;border-radius:12px;background:#a78bfa;color:#100d19;font-weight:bold;width:100%;margin-top:12px;cursor:pointer}
+button:hover{opacity:.85}
+.link{display:block;color:#aaa;margin-top:22px;font-size:13px;cursor:pointer}
+#chat{display:none;min-height:100vh}
+header{padding:18px;background:#15151e;border-bottom:1px solid #333;display:flex;justify-content:space-between}
+#messages{height:calc(100vh - 155px);overflow:auto;padding:18px}
+.msg{background:#242333;padding:12px 15px;border-radius:14px;margin:10px 0;max-width:80%;overflow-wrap:anywhere}
+.mine{background:#7255bc;margin-left:auto}
+small{color:#aaa;font-size:10px}
+#composer{position:fixed;bottom:0;width:100%;display:flex;padding:12px;background:#15151e;gap:8px}
+#composer input{margin:0}
+#composer button{width:75px;margin:0}
+#error{color:#ff8585;font-size:13px}
+</style>
+</head>
+<body><div class="screen" id="login">
+<div class="card">
+<h1>PRIVATE CHAT</h1>
+<div class="sub">A little space for us.</div>
+<input id="pass" type="password" placeholder="Enter room password">
+<button onclick="enterChat()">ENTER ROOM</button>
+<div id="error"></div>
+<span class="link" onclick="showAdmin()">ADMIN PANEL</span>
+</div>
+</div><div class="screen" id="admin" style="display:none">
+<div class="card">
+<h1>ADMIN PANEL</h1>
+<input id="adminPass" type="password" placeholder="Admin password">
+<button onclick="adminLogin()">UNLOCK</button>
+<div id="adminControls" style="display:none">
+<input id="newPass" placeholder="New chat password">
+<button onclick="changePass()">SAVE NEW PASSWORD</button>
+</div>
+<span class="link" onclick="back()">BACK</span>
+<div id="adminMsg"></div>
+</div>
+</div><div id="chat">
+<header><b>PRIVATE ROOM</b><span onclick="location.reload()">EXIT</span></header>
+<div id="messages"></div>
+<div id="composer">
+<input id="message" placeholder="Write a message..." onkeydown="if(event.key==='Enter')send()">
+<button onclick="send()">SEND</button>
+</div>
+</div><script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {getFirestore,collection,addDoc,onSnapshot,query,orderBy,doc,getDoc,setDoc,serverTimestamp} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+
+const app=initializeApp({
+apiKey:"AIzaSyDWzuBBwwmuDgspUMWDRZC3ezme68KQqWg",
+authDomain:"gagan-live-chat.firebaseapp.com",
+projectId:"gagan-live-chat",
+storageBucket:"gagan-live-chat.firebasestorage.app",
+messagingSenderId:"1079960023783",
+appId:"1:1079960023783:web:a75485a187c684f8776842"
+});
+const db=getFirestore(app);
+let roomPass="gagan11";
+let user="Guest-"+Math.random().toString(36).slice(2,6);
+let unsubscribe=null;
+
+async function getPassword(){
+const ref=doc(db,"settings","room");
+const snap=await getDoc(ref);
+if(snap.exists()) roomPass=snap.data().password;
+else await setDoc(ref,{password:roomPass});
+}
+window.enterChat=async()=>{
+try{
+await getPassword();
+if(document.getElementById("pass").value!==roomPass){
+document.getElementById("error").textContent="Incorrect password";
+return;
+}
+document.getElementById("login").style.display="none";
+document.getElementById("chat").style.display="block";
+const q=query(collection(db,"messages"),orderBy("createdAt"));
+unsubscribe=onSnapshot(q,snap=>{
+const box=document.getElementById("messages");
+box.innerHTML="";
+snap.forEach(d=>{
+const m=d.data();
+const el=document.createElement("div");
+el.className="msg"+(m.user===user?" mine":"");
+const name=document.createElement("small");
+name.textContent=m.user;
+const content=document.createElement("div");
+content.textContent=m.text;
+el.append(name,content);
+box.appendChild(el);
+});
+box.scrollTop=box.scrollHeight;
+});
+}catch(e){document.getElementById("error").textContent="Database setup required. Check Firestore rules."}
+};
+
+window.send=async()=>{
+const input=document.getElementById("message");
+const text=input.value.trim();
+if(!text)return;
+input.value="";
+try{await addDoc(collection(db,"messages"),{text,user,createdAt:serverTimestamp()})}
+catch(e){alert("Message failed: Check Firestore rules")}
+};
+
+window.showAdmin=()=>{
+document.getElementById("login").style.display="none";
+document.getElementById("admin").style.display="flex";
+};
+window.back=()=>{
+document.getElementById("admin").style.display="none";
+document.getElementById("login").style.display="flex";
+};
+window.adminLogin=()=>{
+if(document.getElementById("adminPass").value==="gaganadmin")
+document.getElementById("adminControls").style.display="block";
+else document.getElementById("adminMsg").textContent="Wrong password";
+};
+window.changePass=async()=>{
+const p=document.getElementById("newPass").value.trim();
+if(!p)return;
+try{
+await setDoc(doc(db,"settings","room"),{password:p});
+roomPass=p;
+document.getElementById("adminMsg").textContent="Password updated!";
+}catch(e){document.getElementById("adminMsg").textContent="Update failed. Check Firestore rules."}
+};
+</script></body>
+</html>
