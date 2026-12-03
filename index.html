@@ -341,31 +341,114 @@ body {
   background-repeat: no-repeat !important;
 }
 </style>
-<div style="
-  margin-top:20px;
+<style>
+.vc-seats {
   display:flex;
   justify-content:center;
-  gap:12px;
+  gap:35px;
+  margin:25px auto;
   flex-wrap:wrap;
-">
-  <button onclick="alert('Voice room joining soon')"
-  style="padding:14px 24px;border:1px solid #e8c6ff;
-  border-radius:30px;background:#25152f;color:white;
-  font-weight:bold;">
-  🎙️ JOIN VOICE
-  </button>
+}
+.vc-seat {
+  width:115px;
+  height:115px;
+  border:1px solid rgba(255,255,255,.4);
+  border-radius:22px;
+  background:rgba(20,15,35,.65);
+  color:white;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  font-size:14px;
+  cursor:pointer;
+  box-shadow:0 0 20px rgba(210,160,255,.2);
+}
+.vc-emoji {
+  font-size:38px;
+  margin-bottom:8px;
+}
+.vc-controls {
+  text-align:center;
+  margin:20px;
+}
+.vc-controls button {
+  padding:12px 24px;
+  border-radius:25px;
+  border:1px solid #e5c4ff;
+  background:#281934;
+  color:white;
+  margin:5px;
+}
+</style>
 
-  <button onclick="alert('Mic control will be connected')"
-  style="padding:14px 24px;border:1px solid #e8c6ff;
-  border-radius:30px;background:#25152f;color:white;">
-  🎤 MIC
-  </button>
+<div id="vcSeatArea" style="color:white;text-align:center;">
+  <h3>✨ Voice Lounge</h3>
+  <p>👥 <span id="vcCount">0</span>/2 People</p>
 
-  <button onclick="alert('You left the room')"
-  style="padding:14px 24px;border:1px solid #ffaaaa;
-  border-radius:30px;background:#35151b;color:white;">
-  ✕ LEAVE
-  </button>
+  <div class="vc-seats">
+    <div class="vc-seat" onclick="sitVC(1)">
+      <span class="vc-emoji" id="emoji1">🪑</span>
+      <span id="seatName1">Seat 01</span>
+    </div>
+
+    <div class="vc-seat" onclick="sitVC(2)">
+      <span class="vc-emoji" id="emoji2">🪑</span>
+      <span id="seatName2">Seat 02</span>
+    </div>
+  </div>
+
+  <div class="vc-controls">
+    <button onclick="leaveVC()">Leave Seat</button>
+  </div>
 </div>
+
+<script>
+let myVCSeat = null;
+
+function sitVC(seat) {
+  if(myVCSeat) {
+    alert("Pehle apni current seat leave karo!");
+    return;
+  }
+
+  const emoji = prompt("Apna emoji choose karo:", "😊");
+  if(!emoji) return;
+
+  const target = document.getElementById("emoji"+seat);
+
+  if(target.dataset.taken === "yes") {
+    alert("Ye seat already occupied hai!");
+    return;
+  }
+
+  target.innerText = emoji;
+  target.dataset.taken = "yes";
+  document.getElementById("seatName"+seat).innerText = "You";
+  myVCSeat = seat;
+
+  updateVCCount();
+}
+
+function leaveVC() {
+  if(!myVCSeat) return;
+
+  document.getElementById("emoji"+myVCSeat).innerText = "🪑";
+  document.getElementById("emoji"+myVCSeat).dataset.taken = "";
+  document.getElementById("seatName"+myVCSeat).innerText =
+    "Seat 0"+myVCSeat;
+
+  myVCSeat = null;
+  updateVCCount();
+}
+
+function updateVCCount() {
+  let count = 0;
+  [1,2].forEach(i => {
+    if(document.getElementById("emoji"+i).dataset.taken === "yes") count++;
+  });
+  document.getElementById("vcCount").innerText = count;
+}
+</script>
 </body>
 </html>
