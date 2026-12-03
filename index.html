@@ -542,4 +542,21 @@ window.closeVoiceRoom = async () => {
   document.getElementById("voiceRoom").style.display = "none";
 };
 </script>
+<style>
+#voiceRoom {
+  display: none;
+}
+#vcSeatArea {
+  display: none;
+}
+</style>
+
+<script>
+window.toggleMic = async function() {
+  if (!mySeatLive) {
+    alert("Pehle seat par baitho!");
+    return;
+  }
+};
+</script>
 </html>
