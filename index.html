@@ -853,5 +853,246 @@ window.toggleMic = async function() {
     if (pc) pc.close();
   });
 })();
+  // ===== ZIPFLY LIVE VOICE =====
+(function () {
+  const room = document.querySelector(".room-stage");
+  if (!room) return;
+
+  const box = document.createElement("div");
+  box.id = "zfVoice";
+  box.style.cssText =
+    "margin-top:14px;padding:14px;background:#120e1f;border:1px solid #58438f;border-radius:16px;color:white;";
+
+  box.innerHTML = `
+    <h2>🎙️ Live Voice Chat</h2>
+    <button id="zfJoin">Join Voice</button>
+    <button id="zfMute" disabled>Mute</button>
+    <button id="zfLeave" disabled>Leave</button>
+    <p id="zfStatus">Voice room ready.</p>
+    <audio id="zfAudio" autoplay playsinline></audio>
+  `;
+
+  room.appendChild(box);
+
+  const $ = id => document.getElementById(id);
+  const myId = crypto.randomUUID();
+
+  let channel, pc, stream;
+  let remoteId = null;
+  let offerDone = false;
+  let pendingICE = [];
+
+  const sb = window.supabase.createClient(
+    SUPABASE_URL,
+    SUPABASE_ANON_KEY
+  );
+
+  const rtc = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" }
+    ]
+  };
+
+  function status(msg) {
+    $("zfStatus").textContent = msg;
+  }
+
+  async function signal(type, data, target = remoteId) {
+    if (!target || !channel) return;
+
+    await channel.send({
+      type: "broadcast",
+      event: "voice_signal",
+      payload: {
+        from: myId,
+        to: target,
+        type,
+        data
+      }
+    });
+  }
+
+  async function makePeer() {
+    if (pc) return;
+
+    pc = new RTCPeerConnection(rtc);
+
+    stream.getTracks().forEach(track => {
+      pc.addTrack(track, stream);
+    });
+
+    pc.ontrack = event => {
+      $("zfAudio").srcObject = event.streams[0];
+      $("zfAudio").play().catch(() => {});
+      status("🟢 Voice connected!");
+    };
+
+    pc.onicecandidate = event => {
+      if (event.candidate) {
+        signal("ice", event.candidate.toJSON());
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        status("🟢 Dono connected! Baat karo.");
+      }
+      if (pc.connectionState === "failed") {
+        status("Connection failed. Dobara try karo.");
+      }
+    };
+  }
+
+  async function handleSignal(p) {
+    if (!p || p.to !== myId) return;
+
+    remoteId = p.from;
+
+    try {
+      if (p.type === "offer") {
+        await makePeer();
+        await pc.setRemoteDescription(p.data);
+
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await signal("answer", pc.localDescription);
+
+        for (const c of pendingICE) {
+          await pc.addIceCandidate(c);
+        }
+        pendingICE = [];
+      }
+
+      if (p.type === "answer" && pc) {
+        await pc.setRemoteDescription(p.data);
+
+        for (const c of pendingICE) {
+          await pc.addIceCandidate(c);
+        }
+        pendingICE = [];
+      }
+
+      if (p.type === "ice") {
+        if (pc && pc.remoteDescription) {
+          await pc.addIceCandidate(p.data);
+        } else {
+          pendingICE.push(p.data);
+        }
+      }
+    } catch (e) {
+      status("Voice error: " + e.message);
+    }
+  }
+
+  async function joinVoice() {
+    $("zfJoin").disabled = true;
+    status("Microphone permission maang raha hai...");
+
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: false
+      });
+
+      $("zfMute").disabled = false;
+      $("zfLeave").disabled = false;
+
+      const code = (
+        $("room-code-input").value || "ZF101"
+      ).trim().toUpperCase();
+
+      channel = sb.channel("zipfly-voice-" + code, {
+        config: {
+          broadcast: { self: false },
+          presence: { key: myId }
+        }
+      });
+
+      channel.on(
+        "broadcast",
+        { event: "voice_signal" },
+        ({ payload }) => handleSignal(payload)
+      );
+
+      channel.on("presence", { event: "sync" }, async () => {
+        const users = Object.keys(channel.presenceState())
+          .filter(id => id !== myId)
+          .sort();
+
+        if (!users.length) {
+          status("Voice room joined. Dusre user ka wait...");
+          return;
+        }
+
+        remoteId = users[0];
+
+        if (myId < remoteId && !offerDone) {
+          offerDone = true;
+
+          await makePeer();
+
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await signal("offer", pc.localDescription);
+
+          status("Dusre user se connect ho raha hai...");
+        } else {
+          status("Dusre user ka wait...");
+        }
+      });
+
+      channel.subscribe(async result => {
+        if (result === "SUBSCRIBED") {
+          await channel.track({ joinedAt: Date.now() });
+          status("Voice room joined!");
+        } else if (result === "CHANNEL_ERROR") {
+          status("Supabase Realtime error.");
+        }
+      });
+
+    } catch (e) {
+      status("Mic error: " + e.message);
+      $("zfJoin").disabled = false;
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+  }
+
+  async function leaveVoice() {
+    if (channel) {
+      await channel.untrack().catch(() => {});
+      await channel.unsubscribe().catch(() => {});
+    }
+
+    if (pc) pc.close();
+    if (stream) stream.getTracks().forEach(t => t.stop());
+
+    pc = null;
+    stream = null;
+    channel = null;
+    remoteId = null;
+    offerDone = false;
+    pendingICE = [];
+
+    $("zfAudio").srcObject = null;
+    $("zfJoin").disabled = false;
+    $("zfMute").disabled = true;
+    $("zfLeave").disabled = true;
+
+    status("Voice room se leave kar diya.");
+  }
+
+  $("zfJoin").onclick = joinVoice;
+
+  $("zfMute").onclick = () => {
+    if (!stream) return;
+
+    const track = stream.getAudioTracks()[0];
+    track.enabled = !track.enabled;
+    $("zfMute").textContent = track.enabled ? "Mute" : "Unmute";
+  };
+
+  $("zfLeave").onclick = leaveVoice;
+})();
             </script>
 </html>
