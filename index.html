@@ -569,4 +569,289 @@ window.toggleMic = async function() {
 <!-- YAHAN CODE PASTE KARNA HAI -->
 
 </html>
+<script>
+(() => {
+  const voiceStyle = document.createElement("style");
+  voiceStyle.textContent = `
+    #zipflyVoice {
+      margin-top: 14px;
+      padding: 14px;
+      border-radius: 16px;
+      background: #120e1f;
+      border: 1px solid #58438f;
+    }
+    #zipflyVoice button { margin: 5px 4px 0 0; }
+    #zipflyVoiceStatus {
+      font-size: 12px;
+      color: #c4b5fd;
+      margin-top: 10px;
+    }
+  `;
+  document.head.appendChild(voiceStyle);
+
+  const room = document.querySelector(".room-stage");
+  if (!room) return;
+
+  const panel = document.createElement("div");
+  panel.id = "zipflyVoice";
+  panel.innerHTML = `
+    <h2>🎙️ Live Voice Room</h2>
+    <p class="sub">Join karo aur ek-dusre se real-time baat karo.</p>
+    <button id="zfJoin">🎙️ Join Voice</button>
+    <button id="zfMute" disabled>🔇 Mic OFF</button>
+    <button id="zfLeave" disabled>Leave Voice</button>
+    <div id="zipflyVoiceStatus">Voice room ready.</div>
+    <audio id="zfRemoteAudio" autoplay playsinline></audio>
+  `;
+  room.appendChild(panel);
+
+  const status = document.getElementById("zipflyVoiceStatus");
+  const joinBtn = document.getElementById("zfJoin");
+  const muteBtn = document.getElementById("zfMute");
+  const leaveBtn = document.getElementById("zfLeave");
+  const remoteAudio = document.getElementById("zfRemoteAudio");
+
+  const myId = crypto.randomUUID();
+  let channel = null;
+  let pc = null;
+  let stream = null;
+  let remoteId = null;
+  let micOn = false;
+  let makingOffer = false;
+  let offerSent = false;
+  let pendingIce = [];
+
+  const rtcConfig = {
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" }
+    ]
+  };
+
+  function say(message) {
+    status.textContent = message;
+  }
+
+  async function sendSignal(type, data, target = remoteId) {
+    if (!channel || !target) return;
+    await channel.send({
+      type: "broadcast",
+      event: "signal",
+      payload: { from: myId, to: target, type, data }
+    });
+  }
+
+  async function makePeer() {
+    if (pc) return pc;
+
+    pc = new RTCPeerConnection(rtcConfig);
+
+    stream.getTracks().forEach(track => {
+      pc.addTrack(track, stream);
+    });
+
+    pc.ontrack = event => {
+      remoteAudio.srcObject = event.streams[0];
+      remoteAudio.play().catch(() => {
+        say("Dusre user ki awaaz ke liye audio play tap karo.");
+      });
+      say("🟢 Voice connected! Ab baat kar sakte ho.");
+    };
+
+    pc.onicecandidate = event => {
+      if (event.candidate) {
+        sendSignal("ice", event.candidate.toJSON());
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc && pc.connectionState === "connected") {
+        say("🟢 Connected! Dono baat kar sakte hain.");
+      }
+      if (pc && pc.connectionState === "failed") {
+        say("Connection failed. Dobara Join Voice try karo.");
+      }
+    };
+
+    return pc;
+  }
+
+  async function startOffer(target) {
+    if (offerSent || makingOffer || !target) return;
+
+    remoteId = target;
+    makingOffer = true;
+
+    try {
+      await makePeer();
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await sendSignal("offer", pc.localDescription, target);
+      offerSent = true;
+      say("Dusre user se connect ho raha hai...");
+    } catch (error) {
+      say("Call start nahi hui: " + error.message);
+    } finally {
+      makingOffer = false;
+    }
+  }
+
+  async function handleSignal(payload) {
+    if (!payload || payload.to !== myId) return;
+
+    remoteId = payload.from;
+
+    try {
+      if (payload.type === "offer") {
+        await makePeer();
+        await pc.setRemoteDescription(payload.data);
+
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await sendSignal("answer", pc.localDescription, remoteId);
+
+        for (const candidate of pendingIce) {
+          await pc.addIceCandidate(candidate);
+        }
+        pendingIce = [];
+        say("Call connect ho rahi hai...");
+      }
+
+      if (payload.type === "answer" && pc) {
+        await pc.setRemoteDescription(payload.data);
+
+        for (const candidate of pendingIce) {
+          await pc.addIceCandidate(candidate);
+        }
+        pendingIce = [];
+      }
+
+      if (payload.type === "ice" && pc) {
+        if (pc.remoteDescription) {
+          await pc.addIceCandidate(payload.data);
+        } else {
+          pendingIce.push(payload.data);
+        }
+      }
+    } catch (error) {
+      say("Voice connection error: " + error.message);
+    }
+  }
+
+  async function joinVoice() {
+    joinBtn.disabled = true;
+    say("Microphone permission maang raha hai...");
+
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("Microphone ke liye HTTPS browser zaroori hai.");
+      }
+
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: true,
+        video: false
+      });
+
+      micOn = true;
+      muteBtn.disabled = false;
+      leaveBtn.disabled = false;
+      muteBtn.textContent = "🎤 Mic ON";
+
+      const sb = window.supabase.createClient(
+        SUPABASE_URL,
+        SUPABASE_ANON_KEY
+      );
+
+      const code = (
+        document.getElementById("room-code-input").value || "ZF101"
+      ).trim().toUpperCase();
+
+      channel = sb.channel("zipfly-voice-" + code, {
+        config: {
+          broadcast: { self: false },
+          presence: { key: myId }
+        }
+      });
+
+      channel.on("broadcast", { event: "signal" }, ({ payload }) => {
+        handleSignal(payload);
+      });
+
+      channel.on("presence", { event: "sync" }, async () => {
+        const users = Object.keys(channel.presenceState())
+          .filter(id => id !== myId);
+
+        if (users.length > 0) {
+          const other = users.sort()[0];
+
+          if (myId < other) {
+            await startOffer(other);
+          } else {
+            remoteId = other;
+            say("Dusre user ka call aane ka wait...");
+          }
+        } else {
+          say("Tum voice room mein ho. Dusre user ka wait...");
+        }
+      });
+
+      channel.subscribe(async result => {
+        if (result === "SUBSCRIBED") {
+          await channel.track({ joinedAt: Date.now() });
+          say("Voice room joined. Dusre user ka wait...");
+        } else if (result === "CHANNEL_ERROR") {
+          say("Voice room connect nahi hua. Supabase Realtime check karo.");
+        }
+      });
+
+    } catch (error) {
+      say("Error: " + error.message);
+      joinBtn.disabled = false;
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+  }
+
+  async function leaveVoice() {
+    if (channel) {
+      try { await channel.untrack(); } catch(e) {}
+      try { await channel.unsubscribe(); } catch(e) {}
+    }
+
+    if (pc) pc.close();
+    if (stream) stream.getTracks().forEach(t => t.stop());
+
+    pc = null;
+    stream = null;
+    channel = null;
+    remoteId = null;
+    offerSent = false;
+    pendingIce = [];
+    micOn = false;
+    remoteAudio.srcObject = null;
+
+    joinBtn.disabled = false;
+    muteBtn.disabled = true;
+    leaveBtn.disabled = true;
+    muteBtn.textContent = "🔇 Mic OFF";
+    say("Voice room se leave kar diya.");
+  }
+
+  joinBtn.addEventListener("click", joinVoice);
+
+  muteBtn.addEventListener("click", () => {
+    if (!stream) return;
+    micOn = !micOn;
+    stream.getAudioTracks().forEach(track => {
+      track.enabled = micOn;
+    });
+    muteBtn.textContent = micOn ? "🎤 Mic ON" : "🔇 Mic OFF";
+  });
+
+  leaveBtn.addEventListener("click", leaveVoice);
+  window.addEventListener("pagehide", () => {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (pc) pc.close();
+  });
+})();
+            </script>
 </html>
